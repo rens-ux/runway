@@ -1,5 +1,7 @@
 # Runway
 
+> Nederlandse versie: [README.nl.md](README.nl.md)
+
 Runway is a small program that runs on your own computer. Your app talks to Runway instead of talking to the AI company directly. Runway then passes the request on, and tries to make sure the answer is **complete** when it comes back.
 
 > **Status: early prototype (MVP).** It works, but it has not yet been proven to help on real answers. See [What it does not do](#what-it-does-not-do).
