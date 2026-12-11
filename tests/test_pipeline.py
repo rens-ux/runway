@@ -162,6 +162,16 @@ def test_plan_and_parts_never_exceed_budget():
     assert sum(caps(up)[1:]) == 85  # answer parts use exactly what is left after the plan
 
 
+def test_join_spaces_after_punctuation_but_not_inside_words():
+    from runway.pipeline import join
+
+    assert join("rising,", "wages rise.") == "rising, wages rise."
+    assert join("the end.", "New point") == "the end. New point"
+    assert join("ne", "xt word.") == "next word."  # cut mid-word: exact
+    assert join("", "start") == "start"
+    assert join("a,", " b") == "a, b"  # model already added the space
+
+
 def test_short_budget_skips_the_plan():
     up = ScriptedUpstream(anthropic_response("Short.", output=10))
     out = go(ANTHROPIC, {**BODY, "max_tokens": 30}, up, PLAN)

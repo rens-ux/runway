@@ -31,6 +31,15 @@ MIN_BUDGET = 8
 PLAN_MIN_BUDGET = 40  # below this, a plan would take too much of the budget
 
 
+def join(text: str, more: str) -> str:
+    """Join two parts of the answer. Parts are cut at a token limit, so they are joined exactly,
+    with one exception: a part that ends with a comma, period or similar and is followed by a
+    word gets a space. Without it the words run together, e.g. "rising,wages"."""
+    if text and more and text[-1] in ",.;:!?" and more[0].isalpha():
+        return text + " " + more
+    return text + more
+
+
 @dataclass
 class Outcome:
     status: int
@@ -60,6 +69,7 @@ async def run(provider: Any, body: dict, upstream: Upstream, settings: Settings)
     first_output = 0
     first_data: dict | None = None
     text = ""
+    seams: list[str] = []
 
     def meta(strategy: str, complete: bool | None) -> dict:
         return {
@@ -69,6 +79,7 @@ async def run(provider: Any, body: dict, upstream: Upstream, settings: Settings)
             "complete": complete,
             "calls": calls,
             "plan_tokens": plan_tokens,
+            "seams": seams,
             "input_tokens": totals.input_tokens,
             "output_tokens": totals.output_tokens,
             "thinking_tokens": totals.thinking_tokens,
@@ -131,7 +142,9 @@ async def run(provider: Any, body: dict, upstream: Upstream, settings: Settings)
             return Outcome(status=502, error=provider.error_body("Runway got an unexpected reply while continuing the answer."),
                            meta=meta("error", False))
 
-        text += turn.text
+        if text and turn.text:
+            seams.append(text[-30:] + " | " + turn.text[:30])  # for checking joins in the log
+        text = join(text, turn.text)
         if turn.stop == END:
             if parts == 1 and not plan_tokens:
                 return Outcome(status=200, data=data, meta=meta("none", True))
