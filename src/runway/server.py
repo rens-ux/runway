@@ -23,6 +23,14 @@ def _forward_headers(headers: Mapping[str, str]) -> dict[str, str]:
     return {k: v for k, v in headers.items() if k.lower() not in _HOP_BY_HOP}
 
 
+def _unreachable(exc: Exception) -> JSONResponse:
+    """Clear 502 when the upstream API cannot be reached (network, TLS, DNS)."""
+    return JSONResponse(
+        {"type": "error", "error": {"type": "api_error", "message": f"Runway could not reach the upstream API: {exc}"}},
+        status_code=502,
+    )
+
+
 def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     s = settings or load_settings()
     s.validate()
@@ -59,7 +67,10 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         async def upstream(payload: dict) -> httpx.Response:
             return await client.post(url, headers=headers, json=payload)
 
-        outcome = await run(provider, body, upstream, s)
+        try:
+            outcome = await run(provider, body, upstream, s)
+        except httpx.HTTPError as exc:
+            return _unreachable(exc)
         logger.log(outcome.meta)
 
         if outcome.data is not None:
@@ -85,9 +96,11 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     async def chat_completions(request: Request) -> Response:
         return await handle(request, OPENAI)
 
+    @app.get("/")
     @app.get("/healthz")
     async def healthz() -> dict:
-        return {"ok": True, "version": __version__}
+        # Answered locally: probes of the base URL must not be forwarded upstream.
+        return {"ok": True, "service": "runway", "version": __version__}
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def passthrough(path: str, request: Request) -> Response:
@@ -95,12 +108,15 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         url = f"{s.anthropic_url.rstrip('/')}/{path}"
         if request.url.query:
             url += f"?{request.url.query}"
-        upstream_resp = await client.request(
-            request.method,
-            url,
-            headers=_forward_headers(request.headers),
-            content=await request.body(),
-        )
+        try:
+            upstream_resp = await client.request(
+                request.method,
+                url,
+                headers=_forward_headers(request.headers),
+                content=await request.body(),
+            )
+        except httpx.HTTPError as exc:
+            return _unreachable(exc)
         return Response(
             upstream_resp.content,
             status_code=upstream_resp.status_code,

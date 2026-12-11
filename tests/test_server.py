@@ -26,6 +26,29 @@ def test_healthz():
     assert client.get("/healthz").json()["ok"] is True
 
 
+def test_root_is_answered_locally_not_forwarded():
+    seen = []
+    client = make_client([], seen)
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert resp.json()["service"] == "runway"
+    assert seen == []  # no upstream call
+
+
+def test_unreachable_upstream_returns_502_not_500():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    settings = Settings(log_file=None, anthropic_url="https://upstream.test")
+    client = TestClient(create_app(settings, transport=httpx.MockTransport(handler)))
+    resp = client.post("/v1/messages", json={"model": "m", "max_tokens": 100,
+                                             "messages": [{"role": "user", "content": "Hi"}]})
+    assert resp.status_code == 502
+    assert "could not reach the upstream API" in resp.json()["error"]["message"]
+    passthrough = client.get("/v1/models")
+    assert passthrough.status_code == 502
+
+
 def test_messages_non_streaming_finishes_answer():
     seen = []
     client = make_client(

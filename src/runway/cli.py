@@ -31,6 +31,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # Keep the HTTP client's per-call "HTTP Request: ..." lines out of the console; Runway logs its own.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     if args.command == "start":
         import uvicorn
@@ -43,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.port:
             settings.port = args.port
         settings.validate()
+        print(f"Runway listening on http://{settings.host}:{settings.port}  (Ctrl+C to stop)", flush=True)
         uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="warning")
         return 0
 
