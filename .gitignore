@@ -7,3 +7,4 @@ build/
 runway.log.jsonl
 bench-results.json
 runway.yaml
+.env

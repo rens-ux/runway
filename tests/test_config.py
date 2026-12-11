@@ -30,6 +30,24 @@ def test_invalid_reserve_is_rejected():
         load_settings(env={"RUNWAY_RESERVE_PERCENT": "95"})
 
 
+def test_dotenv_sets_missing_vars_and_keeps_existing(tmp_path, monkeypatch):
+    from runway.config import load_dotenv_file
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\nANTHROPIC_API_KEY='from-file'\nexport RUNWAY_TEST_KEEP=from-file\nBROKEN LINE\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("RUNWAY_TEST_KEEP", "from-shell")
+    load_dotenv_file(env_file)
+    import os
+
+    assert os.environ["ANTHROPIC_API_KEY"] == "from-file"
+    assert os.environ["RUNWAY_TEST_KEEP"] == "from-shell"  # shell wins
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 def test_bad_boolean_is_rejected():
     with pytest.raises(ValueError, match="boolean"):
         load_settings(env={"RUNWAY_FINISH": "maybe"})

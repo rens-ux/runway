@@ -7,10 +7,11 @@ import asyncio
 import logging
 import sys
 
-from .config import load_settings
+from .config import load_dotenv_file, load_settings
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv_file(".env")  # ANTHROPIC_API_KEY etc. from a local .env, if present
     parser = argparse.ArgumentParser(prog="runway", description="Finish LLM answers within max_tokens.")
     sub = parser.add_subparsers(dest="command", required=True)
 

@@ -60,6 +60,25 @@ def _coerce(name: str, value: Any) -> Any:
     return str(value)
 
 
+def load_dotenv_file(path: str | Path = ".env") -> None:
+    """Read KEY=VALUE lines into os.environ. Existing variables are never overridden."""
+    file = Path(path)
+    if not file.is_file():
+        return
+    for raw in file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):]
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def load_settings(path: str | None = None, env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
     known = {f.name for f in fields(Settings)}
