@@ -133,7 +133,7 @@ class AnthropicProvider:
         return data
 
     def error_body(self, message: str) -> dict:
-        return {"type": "error", "error": {"type": "api_error", "message": message}}
+        return {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
 
     def to_sse(self, data: dict) -> str:
         return anthropic_sse(data)
@@ -235,7 +235,7 @@ class OpenAIProvider:
         return data
 
     def error_body(self, message: str) -> dict:
-        return {"error": {"message": message, "type": "runway_error", "code": "incomplete_answer"}}
+        return {"error": {"message": message, "type": "invalid_request_error", "code": "max_tokens_too_small"}}
 
     def to_sse(self, data: dict) -> str:
         return openai_sse(data)

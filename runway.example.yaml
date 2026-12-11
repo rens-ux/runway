@@ -6,12 +6,8 @@ port: 8787
 # Share of max_tokens held back for the finish step (0-89).
 reserve_percent: 15
 
-# Strategies. Turn both off to make Runway a transparent passthrough.
+# Finish cut-off answers within the reserve. Turn off to make Runway a transparent passthrough.
 finish: true
-compress: true
-
-# When compressing, ask for an answer of about this share of max_tokens (10-100).
-compress_target_percent: 70
 
 # Upstream APIs.
 anthropic_url: https://api.anthropic.com

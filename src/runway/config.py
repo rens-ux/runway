@@ -20,9 +20,6 @@ class Settings:
     # Share of the client's max_tokens held back for the finish step.
     reserve_percent: int = 15
     finish: bool = True
-    compress: bool = True
-    # When compressing, ask for an answer of about this share of max_tokens.
-    compress_target_percent: int = 70
     anthropic_url: str = "https://api.anthropic.com"
     openai_url: str = "https://api.openai.com/v1"
     log_file: str | None = "runway.log.jsonl"
@@ -30,8 +27,6 @@ class Settings:
     def validate(self) -> None:
         if not 0 <= self.reserve_percent < 90:
             raise ValueError("reserve_percent must be between 0 and 89")
-        if not 10 <= self.compress_target_percent <= 100:
-            raise ValueError("compress_target_percent must be between 10 and 100")
         if not 1 <= self.port <= 65535:
             raise ValueError("port must be between 1 and 65535")
 
@@ -41,8 +36,6 @@ _ENV_KEYS = {
     "RUNWAY_PORT": "port",
     "RUNWAY_RESERVE_PERCENT": "reserve_percent",
     "RUNWAY_FINISH": "finish",
-    "RUNWAY_COMPRESS": "compress",
-    "RUNWAY_COMPRESS_TARGET_PERCENT": "compress_target_percent",
     "RUNWAY_ANTHROPIC_URL": "anthropic_url",
     "RUNWAY_OPENAI_URL": "openai_url",
     "RUNWAY_LOG_FILE": "log_file",

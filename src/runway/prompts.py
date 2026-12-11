@@ -25,13 +25,3 @@ def continuation_prompt(partial: str, tokens: int) -> str:
     )
 
 
-def compress_prompt(question: str, draft: str, tokens: int) -> str:
-    """Asks the model to rewrite the whole answer shorter."""
-    return (
-        "Answer the question below. The answer must be complete, fit in about "
-        f"{tokens} tokens, and keep every key point. A draft is included; it may be "
-        "cut off, so reuse what is good and complete the rest. Output only the final "
-        "answer.\n\n"
-        f"<question>\n{question}\n</question>\n\n"
-        f"<draft>\n{draft}\n</draft>"
-    )

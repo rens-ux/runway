@@ -6,17 +6,16 @@ from runway.config import load_settings
 def test_defaults():
     s = load_settings(env={})
     assert s.reserve_percent == 15
-    assert s.finish and s.compress
+    assert s.finish is True
     assert s.port == 8787
 
 
 def test_yaml_file_then_env_overrides(tmp_path):
     cfg = tmp_path / "runway.yaml"
-    cfg.write_text("reserve_percent: 20\ncompress: false\n", encoding="utf-8")
-    s = load_settings(str(cfg), env={"RUNWAY_RESERVE_PERCENT": "25", "RUNWAY_FINISH": "off"})
+    cfg.write_text("reserve_percent: 20\nfinish: false\n", encoding="utf-8")
+    s = load_settings(str(cfg), env={"RUNWAY_RESERVE_PERCENT": "25", "RUNWAY_FINISH": "on"})
     assert s.reserve_percent == 25  # env beats file
-    assert s.compress is False  # from file
-    assert s.finish is False  # from env
+    assert s.finish is True  # env beats file
 
 
 def test_unknown_key_is_rejected(tmp_path):
