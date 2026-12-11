@@ -19,7 +19,7 @@ def test_runway_400_is_counted_not_crashed(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "upstream.test":
             body = json.loads(request.content)
-            if body["max_tokens"] == 5:  # judge call
+            if body["max_tokens"] == 300:  # judge call
                 return httpx.Response(200, json=_answer("YES"))
             return httpx.Response(200, json=_answer("Direct answer."))
         # Runway: cannot finish within max_tokens
@@ -42,6 +42,7 @@ def test_runway_400_is_counted_not_crashed(tmp_path):
     assert s["proxy_gave_up_rate"] == 1.0
     assert s["proxy_covered_rate"] == 0.0  # no answer, nothing to judge
     assert s["direct_covered_rate"] == 1.0
+    assert s["avg_extra_output_tokens"] is None  # Runway answered nothing, so no average
     assert all(r["proxy_error"] == "too short" for r in result["rows"])
     assert "Runway 400" in result["summary_text"]
     assert json.loads(out.read_text(encoding="utf-8"))["summary"]["prompts"] == 2

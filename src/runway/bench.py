@@ -62,7 +62,8 @@ async def _ask(client: httpx.AsyncClient, base: str, model: str, prompt: str, ma
 async def _judge(client: httpx.AsyncClient, base: str, judge_model: str, question: str, answer: str) -> bool:
     if not answer.strip():
         return False  # nothing to judge: Runway returned no answer
-    _, data = await _ask(client, base, judge_model, JUDGE_TEMPLATE.format(question=question, answer=answer), 5)
+    # Room for hidden thinking first: a tiny limit leaves no text, which would count as NO.
+    _, data = await _ask(client, base, judge_model, JUDGE_TEMPLATE.format(question=question, answer=answer), 300)
     return _answer_text(data).strip().upper().startswith("YES")
 
 
@@ -110,7 +111,13 @@ async def run_benchmark(
             )
 
     n = len(rows) or 1
-    extra = [r["proxy_output_tokens"] - r["direct_output_tokens"] for r in rows]
+    # Only rows where Runway returned an answer; a 400 has no output to compare.
+    answered = [r for r in rows if not r["proxy_gave_up"]]
+    avg_extra = (
+        sum(r["proxy_output_tokens"] - r["direct_output_tokens"] for r in answered) / len(answered)
+        if answered
+        else None
+    )
     summary = {
         "prompts": len(rows),
         "max_tokens": max_tokens,
@@ -121,14 +128,20 @@ async def run_benchmark(
         "proxy_gave_up_rate": sum(r["proxy_gave_up"] for r in rows) / n,
         "direct_covered_rate": sum(r["direct_covered"] for r in rows) / n,
         "proxy_covered_rate": sum(r["proxy_covered"] for r in rows) / n,
-        "avg_extra_output_tokens": sum(extra) / n,
+        "avg_extra_output_tokens": avg_extra,
+        "answered_prompts": len(answered),
     }
     lines = [
         f"Prompts: {summary['prompts']}  max_tokens: {max_tokens}  model: {model}",
         f"Cut off        direct {summary['direct_cut_off_rate']:.0%}   runway {summary['proxy_cut_off_rate']:.0%}",
         f"Runway 400 (too short, no answer)  {summary['proxy_gave_up_rate']:.0%}",
         f"Main point ok  direct {summary['direct_covered_rate']:.0%}   runway {summary['proxy_covered_rate']:.0%}",
-        f"Avg extra output tokens per prompt: {summary['avg_extra_output_tokens']:.1f}",
+        (
+            f"Avg extra output tokens (answered prompts only, {summary['answered_prompts']}): "
+            f"{summary['avg_extra_output_tokens']:.1f}"
+            if summary["avg_extra_output_tokens"] is not None
+            else "Avg extra output tokens: n/a (Runway answered no prompt)"
+        ),
         f"Full results: {out_path}",
     ]
     summary_text = "\n".join(lines)
