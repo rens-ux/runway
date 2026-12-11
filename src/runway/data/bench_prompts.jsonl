@@ -1,0 +1,52 @@
+{"prompt": "Explain how a hash map handles collisions."}
+{"prompt": "What causes inflation and how do central banks respond to it?"}
+{"prompt": "Explain the difference between TCP and UDP and when to use each."}
+{"prompt": "How does photosynthesis convert light into chemical energy?"}
+{"prompt": "Why did the Roman Republic transition into an Empire?"}
+{"prompt": "Describe the steps to set up a Python virtual environment on Windows."}
+{"prompt": "What is the difference between a process and a thread?"}
+{"prompt": "Explain what a REST API is and its main design principles."}
+{"prompt": "How does public-key cryptography let two people share a secret over an open channel?"}
+{"prompt": "What are the main causes of the French Revolution?"}
+{"prompt": "Explain how vaccines train the immune system."}
+{"prompt": "How do I avoid N+1 queries in an ORM like SQLAlchemy or Django?"}
+{"prompt": "What is the difference between supervised and unsupervised learning?"}
+{"prompt": "Explain how a binary search works and its time complexity."}
+{"prompt": "Why is the sky blue?"}
+{"prompt": "What are the pros and cons of microservices versus a monolith?"}
+{"prompt": "Explain what garbage collection does in Java."}
+{"prompt": "How does compound interest work, with an example?"}
+{"prompt": "Describe how DNS resolves a domain name to an IP address."}
+{"prompt": "What is the difference between git merge and git rebase?"}
+{"prompt": "Explain the greenhouse effect in simple terms."}
+{"prompt": "How do I make a HTTP request with retries and exponential backoff?"}
+{"prompt": "What happens during a database transaction commit, step by step?"}
+{"prompt": "Explain the difference between weather and climate."}
+{"prompt": "How does a neural network learn through backpropagation?"}
+{"prompt": "What are the main differences between SQL and NoSQL databases?"}
+{"prompt": "Explain how HTTPS keeps data private between browser and server."}
+{"prompt": "What caused the 2008 financial crisis?"}
+{"prompt": "How should I structure a README for an open-source Python library?"}
+{"prompt": "Explain the concept of opportunity cost with an example."}
+{"prompt": "How does a CPU cache improve performance?"}
+{"prompt": "Describe the water cycle."}
+{"prompt": "What is the difference between a list and a tuple in Python?"}
+{"prompt": "Explain what an index does in a relational database and its trade-offs."}
+{"prompt": "How does the immune system distinguish self from non-self?"}
+{"prompt": "What are the key ideas of stoicism?"}
+{"prompt": "Explain how a bill becomes law in the United States."}
+{"prompt": "How do solar panels generate electricity?"}
+{"prompt": "What is a race condition and how do you prevent one?"}
+{"prompt": "Explain the difference between affect and effect in English."}
+{"prompt": "How does Git store commits internally?"}
+{"prompt": "What are the stages of mitosis?"}
+{"prompt": "Explain why the Monty Hall problem favors switching."}
+{"prompt": "How do I choose between a SQL join and doing the work in application code?"}
+{"prompt": "What is the role of mitochondria in a cell?"}
+{"prompt": "Explain the difference between RAM and storage."}
+{"prompt": "How do I write a unit test for a function that calls an external API?"}
+{"prompt": "What is the purpose of a load balancer?"}
+{"prompt": "Describe the main phases of a software development lifecycle."}
+{"prompt": "How does a refrigerator move heat from inside to outside?"}
+{"prompt": "What is the difference between an API key and an OAuth token?"}
+{"prompt": "Explain what entropy means in thermodynamics."}
