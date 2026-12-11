@@ -12,16 +12,20 @@ def budget_hint(tokens: int) -> str:
     )
 
 
-def continuation_prompt(partial: str, tokens: int) -> str:
-    """Asks the model to finish a cut-off answer. Sent as a user turn, not a prefill."""
+def part_prompt(so_far: str, remaining: int, cap: int) -> str:
+    """Asks for the next part of the answer. Sent as a user turn, never as an assistant prefill."""
+    if not so_far:
+        return (
+            f"Answer the question above. The whole answer must fit in {remaining} tokens, so plan it and be "
+            f"concise. Write at most {cap} tokens in this part. If the answer is complete within that, end it there."
+        )
     return (
-        "Your previous answer was cut off by the length limit. The partial answer is "
-        "inside the tags below.\n\n"
-        f"<partial_answer>\n{partial}\n</partial_answer>\n\n"
-        "Write only the rest of the answer. Start exactly where the partial answer "
-        "stops (continue the same word or sentence if it is cut mid-way), do not "
-        "repeat anything, and finish the last point completely in as few words as "
-        f"possible, using at most {tokens} tokens. Output nothing else."
+        "Here is your answer so far, inside the tags.\n\n"
+        f"<answer_so_far>\n{so_far}\n</answer_so_far>\n\n"
+        f"You have {remaining} tokens left for the rest of the whole answer. Continue exactly where it stops "
+        "(continue the same word or sentence if it is cut mid-way), without repeating anything. Write at most "
+        f"{cap} tokens in this part. Shorten the points still to come if needed, so the whole answer fits in the "
+        "tokens left. Output only the continuation."
     )
 
 

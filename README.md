@@ -1,6 +1,6 @@
 # Runway
 
-A local proxy between your app and the LLM API. It makes answers finish inside `max_tokens` instead of being cut off mid-sentence. It never trims an answer. When an answer would run out of room, Runway asks the model once to finish the last point, within the tokens you requested.
+A local proxy between your app and the LLM API. It makes answers finish inside `max_tokens` instead of being cut off mid-sentence. The model is told the total budget and writes the answer in parts. When a part runs out, the model continues with the tokens that are left and shortens the points still to come.
 
 The total output never exceeds your `max_tokens`. If the answer still cannot be finished, you get a 400 error that says `max_tokens` is too short, instead of a cut-off answer.
 
@@ -26,14 +26,12 @@ Nothing else in your app changes.
 
 For a request with `max_tokens = N`:
 
-1. **Budget.** Runway adds a short instruction to the system prompt: you have about `N` tokens, plan the answer to end within that budget, and be concise rather than incomplete.
-2. **Reserve.** Runway sends the first request with `N - reserve` (default: 85% of `N`) as the cap. The reserve (15%) is held back for the finish step.
-3. **Finish.** If the answer was cut off, Runway makes one follow-up call. It asks the model to write only the rest, in at most the reserve, and appends that text to the partial answer.
-4. **Too short.** If the answer still does not finish, Runway returns a 400 error: `max_tokens` is too short for a complete answer. Runway does not make a third call.
+1. **Budget.** Runway adds to the system prompt that the whole answer must fit in `N` tokens, and that the model should plan and be concise.
+2. **First part.** Runway asks for the first part with a cap of `first_share_percent` of `N` (default 50%). If the answer ends on its own, you get it back unchanged, apart from the budget instruction.
+3. **Next parts.** If the part was cut off, Runway sends the model its own answer so far, plus the tokens still left. The model continues where it stopped and shortens the points still to come if needed. Each next part is capped at half of what is left. The last part gets everything that is left.
+4. **Too short.** If the answer still does not finish when the budget is spent, Runway returns a 400 error. It never returns a cut-off answer.
 
-The first call plus the follow-up add up to exactly `N`, so the total output never exceeds what you asked for.
-
-Answers that finish on their own are returned as the upstream sent them, apart from the budget instruction. Requests with tools, and answers that contain tool calls, refusals or pauses, pass through unchanged.
+Every part is capped by what is left, so the total output of all calls together is never more than `N`. Requests with tools, and answers that contain tool calls, refusals or pauses, pass through unchanged.
 
 ## Configuration
 
@@ -41,8 +39,9 @@ Settings come from defaults, then an optional `runway.yaml`, then `RUNWAY_*` env
 
 | Setting | Env var | Default | Meaning |
 |---|---|---|---|
-| `reserve_percent` | `RUNWAY_RESERVE_PERCENT` | 15 | Share of `max_tokens` held back for finishing (0-89) |
-| `finish` | `RUNWAY_FINISH` | true | Enable the finish step; off makes Runway a transparent passthrough |
+| `finish` | `RUNWAY_FINISH` | true | Enable the parts logic; off makes Runway a transparent passthrough |
+| `first_share_percent` | `RUNWAY_FIRST_SHARE_PERCENT` | 50 | Share of `max_tokens` for the first part (10-90) |
+| `max_steps` | `RUNWAY_MAX_STEPS` | 4 | Maximum number of parts per request (2-10) |
 | `anthropic_url` | `RUNWAY_ANTHROPIC_URL` | `https://api.anthropic.com` | Anthropic upstream |
 | `openai_url` | `RUNWAY_OPENAI_URL` | `https://api.openai.com/v1` | OpenAI-compatible upstream |
 | `log_file` | `RUNWAY_LOG_FILE` | `runway.log.jsonl` | Per-request log (empty to disable) |
@@ -52,21 +51,21 @@ Settings come from defaults, then an optional `runway.yaml`, then `RUNWAY_*` env
 One JSON line per request, for example:
 
 ```json
-{"ts": "...", "provider": "anthropic", "budget": 100, "first_cap": 85, "reserve_tokens": 15,
- "strategy": "finish", "complete": true, "calls": 2, "output_tokens": 97,
- "extra_output_tokens": 12, "thinking_tokens": 0, "latency_ms": 2140}
+{"ts": "...", "provider": "anthropic", "budget": 100, "strategy": "chunked", "complete": true,
+ "calls": 2, "input_tokens": 300, "output_tokens": 90, "thinking_tokens": 0,
+ "extra_output_tokens": 40, "latency_ms": 2140}
 ```
 
-`strategy` is one of `none`, `finish`, `passthrough`, `failed` or `error`. `failed` means the answer could not be finished within `max_tokens`.
+`strategy` is one of `none` (finished in one part), `chunked` (finished in later parts), `passthrough`, `failed` or `error`. `failed` means the answer could not be finished within `max_tokens`.
 
 ## Benchmark
 
-Runs the same prompts with a tight `max_tokens`, once direct and once through Runway. It reports the cut-off rate, whether an LLM judge says the main point is covered, and the extra output tokens Runway spends.
+Runs the same prompts with a tight `max_tokens`, once direct and once through Runway. It reports the cut-off rate, how often Runway gives up (400), whether an LLM judge says the main point is covered, and the extra output tokens Runway spends.
 
 ```bash
-export ANTHROPIC_API_KEY=...     # required for the benchmark
+export ANTHROPIC_API_KEY=...     # required for the benchmark (or put it in a .env file)
 runway start &                   # in another terminal
-runway bench --model claude-haiku-5-5 --max-tokens 120 --limit 50
+runway bench --model claude-haiku-5-5 --max-tokens 200 --limit 50
 ```
 
 Results are written to `bench-results.json`. The 50 bundled prompts are in `src/runway/data/bench_prompts.jsonl`; use `--prompts` to supply your own.
@@ -76,10 +75,9 @@ Results are written to `bench-results.json`. The 50 bundled prompts are in `src/
 ## Limits
 
 - **Streaming** is simulated in the MVP: Runway finishes the answer, then sends it as a stream. Token-by-token streaming is planned.
-- **Thinking tokens count toward `max_tokens`.** Runway logs them, but it does not budget for them separately yet.
+- **Thinking tokens count toward `max_tokens`.** Runway logs them, but does not budget for them separately.
+- **The model has to cooperate.** Runway can only finish an answer that fits in `max_tokens` once the model shortens it. A long, detailed answer returns the 400 error.
 - **The judge in the benchmark is an LLM.** Treat its numbers as a signal, not a verdict.
-- **Finish needs room.** With a small `max_tokens` the reserve is small too, so finishing often fails and you get the 400 error. Increase `max_tokens` in that case.
-- **Finish adds one call.** It costs extra input tokens. Output tokens never exceed `max_tokens`.
 - **Single choice only.** OpenAI requests with `n > 1` pass through unchanged.
 
 ## Development

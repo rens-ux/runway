@@ -28,48 +28,38 @@ def test_complete_answer_is_returned_unchanged():
     assert out.meta["calls"] == 1
 
 
-def test_first_call_uses_reserve_and_budget_hint():
+def test_first_part_gets_half_and_total_budget_is_told():
     up = ScriptedUpstream(anthropic_response("ok"))
     go(ANTHROPIC, BODY, up)
-    first = up.bodies[0]
-    assert first["max_tokens"] == 85  # 100 minus 15% reserve
-    assert "about 85 tokens" in first["system"]
-    assert first["stream"] is False
+    assert caps(up) == [50]
+    assert "about 100 tokens" in up.bodies[0]["system"]
+    assert up.bodies[0]["stream"] is False
 
 
-def test_cut_off_answer_is_finished_in_reserve():
+def test_cut_off_part_continues_with_tokens_left():
     up = ScriptedUpstream(
-        anthropic_response("Part one. ", stop="max_tokens", output=85),
-        anthropic_response("Part two.", stop="end_turn", output=12),
+        anthropic_response("Part one. ", stop="max_tokens", output=50),
+        anthropic_response("Part two.", stop="end_turn", output=40),
     )
     out = go(ANTHROPIC, BODY, up)
     assert out.status == 200
     assert out.data["content"] == [{"type": "text", "text": "Part one. Part two."}]
     assert out.data["stop_reason"] == "end_turn"
-    assert out.data["usage"]["output_tokens"] == 97
-    assert out.meta["strategy"] == "finish"
-    assert out.meta["calls"] == 2
-    second = up.bodies[1]
-    assert second["max_tokens"] == 15
-    assert "<partial_answer>\nPart one. \n</partial_answer>" in second["messages"][-1]["content"]
-    # The continuation is a user turn, never an assistant prefill.
-    assert second["messages"][-1]["role"] == "user"
+    assert out.data["usage"]["output_tokens"] == 90
+    assert out.meta["strategy"] == "chunked"
+    assert caps(up) == [50, 25]  # the second part is capped by what is left (50)
+    prompt = up.bodies[1]["messages"][-1]["content"]
+    assert "You have 50 tokens left" in prompt
+    assert "<answer_so_far>\nPart one. \n</answer_so_far>" in prompt
+    assert up.bodies[1]["messages"][-1]["role"] == "user"  # never an assistant prefill
 
 
-def test_total_output_never_exceeds_max_tokens():
-    # Even when both calls use their full cap, the sum stays within max_tokens.
+def test_total_output_never_exceeds_max_tokens_and_ends_with_400():
     up = ScriptedUpstream(
-        anthropic_response("A", stop="max_tokens", output=85),
-        anthropic_response("B", stop="max_tokens", output=15),
-    )
-    go(ANTHROPIC, BODY, up)
-    assert sum(caps(up)) == BODY["max_tokens"]
-
-
-def test_still_cut_off_returns_clear_error_and_no_third_call():
-    up = ScriptedUpstream(
-        anthropic_response("A", stop="max_tokens", output=85),
-        anthropic_response("B", stop="max_tokens", output=15),
+        anthropic_response("A", stop="max_tokens", output=50),
+        anthropic_response("B", stop="max_tokens", output=25),
+        anthropic_response("C", stop="max_tokens", output=12),
+        anthropic_response("D", stop="max_tokens", output=13),
     )
     out = go(ANTHROPIC, BODY, up)
     assert out.status == 400
@@ -77,11 +67,25 @@ def test_still_cut_off_returns_clear_error_and_no_third_call():
     assert out.error["error"]["type"] == "invalid_request_error"
     assert "max_tokens=100 is too short" in out.error["error"]["message"]
     assert out.meta["strategy"] == "failed"
-    assert out.meta["calls"] == 2
-    assert len(up.bodies) == 2
+    assert out.meta["calls"] == 4
+    assert caps(up) == [50, 25, 12, 13]
+    assert sum(caps(up)) == 100
 
 
-def test_tool_use_is_passed_through_without_strategies():
+def test_answer_can_finish_in_a_later_part():
+    up = ScriptedUpstream(
+        anthropic_response("A ", stop="max_tokens", output=50),
+        anthropic_response("B ", stop="max_tokens", output=25),
+        anthropic_response("C.", stop="end_turn", output=10),
+    )
+    out = go(ANTHROPIC, BODY, up)
+    assert out.status == 200
+    assert out.data["content"][0]["text"] == "A B C."
+    assert out.meta["calls"] == 3
+    assert out.meta["output_tokens"] == 85
+
+
+def test_tool_use_is_passed_through_without_parts():
     tool_answer = anthropic_response("", stop="tool_use",
                                      content=[{"type": "tool_use", "id": "t1", "name": "f", "input": {}}])
     up = ScriptedUpstream(tool_answer)
@@ -106,19 +110,18 @@ def test_should_run_guards():
     assert not should_run(ANTHROPIC, BODY, Settings(log_file=None, finish=False))
 
 
-def test_openai_finish_flow_stays_within_budget():
+def test_openai_parts_stay_within_budget():
     body = {"model": "gpt-test", "max_completion_tokens": 100,
             "messages": [{"role": "user", "content": "Explain X."}]}
     up = ScriptedUpstream(
-        openai_response("Part one. ", finish="length", output=85),
+        openai_response("Part one. ", finish="length", output=50),
         openai_response("Part two.", finish="stop", output=12),
     )
     out = go(OPENAI, body, up)
     assert out.data["choices"][0]["message"]["content"] == "Part one. Part two."
     assert out.data["choices"][0]["finish_reason"] == "stop"
-    assert out.data["usage"]["completion_tokens"] == 97
-    assert up.bodies[0]["max_completion_tokens"] == 85
-    assert up.bodies[0]["messages"][0]["role"] == "system"  # hint inserted
-    assert up.bodies[1]["max_completion_tokens"] == 15
-    assert sum(b["max_completion_tokens"] for b in up.bodies) == 100
-    assert out.meta["strategy"] == "finish"
+    assert out.data["usage"]["completion_tokens"] == 62
+    assert up.bodies[0]["max_completion_tokens"] == 50
+    assert up.bodies[0]["messages"][0]["role"] == "system"  # total budget hint inserted
+    assert up.bodies[1]["max_completion_tokens"] == 25
+    assert out.meta["strategy"] == "chunked"

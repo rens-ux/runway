@@ -17,16 +17,21 @@ _FALSE = {"0", "false", "no", "off"}
 class Settings:
     host: str = "127.0.0.1"
     port: int = 8787
-    # Share of the client's max_tokens held back for the finish step.
-    reserve_percent: int = 15
+    # Budget-aware parts: the whole answer must fit in max_tokens.
     finish: bool = True
+    # Share of max_tokens for the first part; later parts get what is left.
+    first_share_percent: int = 50
+    # Maximum number of parts (calls) per request.
+    max_steps: int = 4
     anthropic_url: str = "https://api.anthropic.com"
     openai_url: str = "https://api.openai.com/v1"
     log_file: str | None = "runway.log.jsonl"
 
     def validate(self) -> None:
-        if not 0 <= self.reserve_percent < 90:
-            raise ValueError("reserve_percent must be between 0 and 89")
+        if not 10 <= self.first_share_percent <= 90:
+            raise ValueError("first_share_percent must be between 10 and 90")
+        if not 2 <= self.max_steps <= 10:
+            raise ValueError("max_steps must be between 2 and 10")
         if not 1 <= self.port <= 65535:
             raise ValueError("port must be between 1 and 65535")
 
@@ -34,8 +39,9 @@ class Settings:
 _ENV_KEYS = {
     "RUNWAY_HOST": "host",
     "RUNWAY_PORT": "port",
-    "RUNWAY_RESERVE_PERCENT": "reserve_percent",
     "RUNWAY_FINISH": "finish",
+    "RUNWAY_FIRST_SHARE_PERCENT": "first_share_percent",
+    "RUNWAY_MAX_STEPS": "max_steps",
     "RUNWAY_ANTHROPIC_URL": "anthropic_url",
     "RUNWAY_OPENAI_URL": "openai_url",
     "RUNWAY_LOG_FILE": "log_file",

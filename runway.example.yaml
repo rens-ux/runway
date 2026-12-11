@@ -3,11 +3,14 @@
 host: 127.0.0.1
 port: 8787
 
-# Share of max_tokens held back for the finish step (0-89).
-reserve_percent: 15
-
-# Finish cut-off answers within the reserve. Turn off to make Runway a transparent passthrough.
+# Budget-aware parts. Turn off to make Runway a transparent passthrough.
 finish: true
+
+# Share of max_tokens for the first part (10-90). Later parts get the tokens still left.
+first_share_percent: 50
+
+# Maximum number of parts per request (2-10). The total output never exceeds max_tokens.
+max_steps: 4
 
 # Upstream APIs.
 anthropic_url: https://api.anthropic.com
