@@ -7,7 +7,8 @@ from runway.pipeline import run, should_run
 from runway.providers import ANTHROPIC, OPENAI
 from tests.helpers import ScriptedUpstream, anthropic_response, openai_response
 
-SETTINGS = Settings(log_file=None)
+SETTINGS = Settings(log_file=None, plan=False)  # parts logic only
+PLAN = Settings(log_file=None)  # planning on (default)
 BODY = {"model": "claude-test", "max_tokens": 100, "messages": [{"role": "user", "content": "Explain X."}]}
 
 
@@ -125,3 +126,45 @@ def test_openai_parts_stay_within_budget():
     assert up.bodies[0]["messages"][0]["role"] == "system"  # total budget hint inserted
     assert up.bodies[1]["max_completion_tokens"] == 25
     assert out.meta["strategy"] == "chunked"
+
+
+def test_plan_is_asked_first_and_not_returned():
+    up = ScriptedUpstream(
+        anthropic_response("1. Define it (40 words)\n2. Example (40 words)", output=15),
+        anthropic_response("Full answer.", output=40),
+    )
+    out = go(ANTHROPIC, BODY, up, PLAN)
+    assert out.status == 200
+    assert out.data["content"] == [{"type": "text", "text": "Full answer."}]  # plan not shown
+    assert out.meta["strategy"] == "planned"
+    assert out.meta["plan_tokens"] == 15
+    assert out.meta["output_tokens"] == 55
+    assert caps(up) == [15, 42]  # plan: 15% of 100; first part: 50% of the 85 left
+    assert "Before you answer" in up.bodies[0]["messages"][-1]["content"]
+    prompt = up.bodies[1]["messages"][-1]["content"]
+    assert "<plan>\n1. Define it (40 words)" in prompt
+
+
+def test_plan_and_parts_never_exceed_budget():
+    up = ScriptedUpstream(
+        anthropic_response("plan", output=15),
+        anthropic_response("A ", stop="max_tokens", output=42),
+        anthropic_response("B ", stop="max_tokens", output=21),
+        anthropic_response("C ", stop="max_tokens", output=11),
+        anthropic_response("D.", stop="end_turn", output=11),
+    )
+    out = go(ANTHROPIC, BODY, up, PLAN)
+    assert out.status == 200
+    assert out.data["content"][0]["text"] == "A B C D."
+    assert out.meta["strategy"] == "chunked"
+    assert out.meta["output_tokens"] == 100
+    assert caps(up) == [15, 42, 21, 11, 11]
+    assert sum(caps(up)[1:]) == 85  # answer parts use exactly what is left after the plan
+
+
+def test_short_budget_skips_the_plan():
+    up = ScriptedUpstream(anthropic_response("Short.", output=10))
+    out = go(ANTHROPIC, {**BODY, "max_tokens": 30}, up, PLAN)
+    assert out.meta["calls"] == 1
+    assert out.meta["plan_tokens"] == 0
+    assert out.meta["strategy"] == "none"

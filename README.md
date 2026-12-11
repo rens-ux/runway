@@ -22,11 +22,12 @@ Your app  <---  Runway                                <---  The AI company
 ```
 
 1. Runway tells the AI: "the whole answer must fit in N tokens, so plan it and be concise."
-2. It asks for the first part of the answer, using about half of N.
-3. If the answer is finished, you get it back. Done.
-4. If the answer was cut off, Runway sends the AI its own text so far and says: "you have X tokens left, finish the answer and shorten what is still to come."
-5. It repeats this a few times if needed, always with fewer tokens left.
-6. If it still is not finished when the tokens run out, you get an error message instead of a cut-off answer.
+2. **Plan:** it asks for a short plan first: the points to cover, with a word budget for each. This uses about 15% of N, and the plan is not sent to you.
+3. It asks for the first part of the answer, following the plan, using about half of what is left.
+4. If the answer is finished, you get it back. Done.
+5. If the answer was cut off, Runway sends the AI its own text so far, the plan, and says: "you have X tokens left, finish the answer and keep to the plan's word budgets."
+6. It repeats this a few times if needed, always with fewer tokens left.
+7. If it still is not finished when the tokens run out, you get an error message instead of a cut-off answer.
 
 **The total output is never more than the limit you set.** Runway never spends more tokens than your `max_tokens`.
 
@@ -195,7 +196,9 @@ You can change Runway's behaviour without touching the code. Create a file calle
 | Setting | Default | What it does |
 |---|---|---|
 | `finish` | `true` | Turns the parts logic on. `false` makes Runway a plain passthrough |
-| `first_share_percent` | `50` | How much of the budget the first part may use |
+| `plan` | `true` | Ask for a short plan before the answer (one extra call) |
+| `plan_percent` | `15` | How much of the budget the plan may use (5-40) |
+| `first_share_percent` | `50` | How much of what is left after the plan the first part may use |
 | `max_steps` | `4` | Maximum number of parts per request |
 | `log_file` | `runway.log.jsonl` | Where the log is written. Empty = no log |
 

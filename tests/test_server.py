@@ -16,7 +16,7 @@ def make_client(responses, record):
         record.append({"url": str(request.url), "body": json.loads(request.content or b"{}")})
         return httpx.Response(200, json=queue.pop(0))
 
-    settings = Settings(log_file=None, anthropic_url="https://upstream.test", openai_url="https://openai.test/v1")
+    settings = Settings(log_file=None, plan=False, anthropic_url="https://upstream.test", openai_url="https://openai.test/v1")
     app = create_app(settings, transport=httpx.MockTransport(handler))
     return TestClient(app)
 
@@ -39,7 +39,7 @@ def test_unreachable_upstream_returns_502_not_500():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom")
 
-    settings = Settings(log_file=None, anthropic_url="https://upstream.test")
+    settings = Settings(log_file=None, plan=False, anthropic_url="https://upstream.test")
     client = TestClient(create_app(settings, transport=httpx.MockTransport(handler)))
     resp = client.post("/v1/messages", json={"model": "m", "max_tokens": 100,
                                              "messages": [{"role": "user", "content": "Hi"}]})

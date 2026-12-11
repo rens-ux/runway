@@ -10,7 +10,14 @@ def test_defaults():
     assert s.finish is True
     assert s.first_share_percent == 50
     assert s.max_steps == 4
+    assert s.plan is True
+    assert s.plan_percent == 15
     assert s.port == 8787
+
+
+def test_invalid_plan_percent_is_rejected():
+    with pytest.raises(ValueError, match="plan_percent"):
+        load_settings(env={"RUNWAY_PLAN_PERCENT": "60"})
 
 
 def test_yaml_file_then_env_overrides(tmp_path):
