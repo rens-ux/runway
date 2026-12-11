@@ -45,18 +45,24 @@ def _headers() -> dict[str, str]:
     return {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
 
 
-async def _ask(client: httpx.AsyncClient, base: str, model: str, prompt: str, max_tokens: int) -> dict[str, Any]:
+async def _ask(client: httpx.AsyncClient, base: str, model: str, prompt: str, max_tokens: int) -> tuple[int, dict[str, Any]]:
+    """Returns (status, body). A 400 from Runway is a result (answer too short), not an error."""
     resp = await client.post(
         f"{base.rstrip('/')}/v1/messages",
         headers=_headers(),
         json={"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]},
     )
-    resp.raise_for_status()
-    return resp.json()
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    return resp.status_code, body
 
 
 async def _judge(client: httpx.AsyncClient, base: str, judge_model: str, question: str, answer: str) -> bool:
-    data = await _ask(client, base, judge_model, JUDGE_TEMPLATE.format(question=question, answer=answer), 5)
+    if not answer.strip():
+        return False  # nothing to judge: Runway returned no answer
+    _, data = await _ask(client, base, judge_model, JUDGE_TEMPLATE.format(question=question, answer=answer), 5)
     return _answer_text(data).strip().upper().startswith("YES")
 
 
@@ -69,26 +75,37 @@ async def run_benchmark(
     prompts_path: str | None,
     out_path: str,
     anthropic_url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
     prompts = load_prompts(prompts_path, limit)
     rows: list[dict[str, Any]] = []
 
-    async with httpx.AsyncClient(timeout=600.0) as client:
+    async with httpx.AsyncClient(timeout=600.0, transport=transport) as client:
         for prompt in prompts:
-            direct = await _ask(client, anthropic_url, model, prompt, max_tokens)
-            proxied = await _ask(client, proxy_url, model, prompt, max_tokens)
-            direct_text, proxied_text = _answer_text(direct), _answer_text(proxied)
+            d_status, direct = await _ask(client, anthropic_url, model, prompt, max_tokens)
+            if d_status != 200:
+                raise RuntimeError(f"direct API call failed with HTTP {d_status}: {direct}")
+            p_status, proxied = await _ask(client, proxy_url, model, prompt, max_tokens)
+            # Runway answers 400 when it cannot finish within max_tokens: count it, do not crash.
+            runway_gave_up = p_status == 400
+            if p_status not in (200, 400):
+                raise RuntimeError(f"Runway returned HTTP {p_status}: {proxied}")
+
+            direct_text = _answer_text(direct)
+            proxied_text = "" if runway_gave_up else _answer_text(proxied)
             rows.append(
                 {
                     "prompt": prompt,
                     "direct_cut_off": direct.get("stop_reason") == "max_tokens",
-                    "proxy_cut_off": proxied.get("stop_reason") == "max_tokens",
+                    "proxy_cut_off": (not runway_gave_up) and proxied.get("stop_reason") == "max_tokens",
+                    "proxy_gave_up": runway_gave_up,
                     "direct_covered": await _judge(client, anthropic_url, judge_model, prompt, direct_text),
                     "proxy_covered": await _judge(client, anthropic_url, judge_model, prompt, proxied_text),
                     "direct_output_tokens": direct.get("usage", {}).get("output_tokens", 0),
-                    "proxy_output_tokens": proxied.get("usage", {}).get("output_tokens", 0),
+                    "proxy_output_tokens": 0 if runway_gave_up else proxied.get("usage", {}).get("output_tokens", 0),
                     "direct_answer": direct_text,
                     "proxy_answer": proxied_text,
+                    "proxy_error": proxied.get("error", {}).get("message") if runway_gave_up else None,
                 }
             )
 
@@ -101,6 +118,7 @@ async def run_benchmark(
         "judge_model": judge_model,
         "direct_cut_off_rate": sum(r["direct_cut_off"] for r in rows) / n,
         "proxy_cut_off_rate": sum(r["proxy_cut_off"] for r in rows) / n,
+        "proxy_gave_up_rate": sum(r["proxy_gave_up"] for r in rows) / n,
         "direct_covered_rate": sum(r["direct_covered"] for r in rows) / n,
         "proxy_covered_rate": sum(r["proxy_covered"] for r in rows) / n,
         "avg_extra_output_tokens": sum(extra) / n,
@@ -108,6 +126,7 @@ async def run_benchmark(
     lines = [
         f"Prompts: {summary['prompts']}  max_tokens: {max_tokens}  model: {model}",
         f"Cut off        direct {summary['direct_cut_off_rate']:.0%}   runway {summary['proxy_cut_off_rate']:.0%}",
+        f"Runway 400 (too short, no answer)  {summary['proxy_gave_up_rate']:.0%}",
         f"Main point ok  direct {summary['direct_covered_rate']:.0%}   runway {summary['proxy_covered_rate']:.0%}",
         f"Avg extra output tokens per prompt: {summary['avg_extra_output_tokens']:.1f}",
         f"Full results: {out_path}",
