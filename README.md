@@ -1,93 +1,250 @@
 # Runway
 
-A local proxy between your app and the LLM API. It makes answers finish inside `max_tokens` instead of being cut off mid-sentence. The model is told the total budget and writes the answer in parts. When a part runs out, the model continues with the tokens that are left and shortens the points still to come.
+Runway is a small program that runs on your own computer. Your app talks to Runway instead of talking to the AI company directly. Runway then passes the request on, and tries to make sure the answer is **complete** when it comes back.
 
-The total output never exceeds your `max_tokens`. If the answer still cannot be finished, you get a 400 error that says `max_tokens` is too short, instead of a cut-off answer.
+> **Status: early prototype (MVP).** It works, but it has not yet been proven to help on real answers. See [What it does not do](#what-it-does-not-do).
 
-> **Status: MVP.** Anthropic Messages and OpenAI-compatible Chat Completions are supported. Streaming is simulated (the complete answer is sent as a stream after it is finished). See [Limits](#limits).
+---
 
-## Install
+## The problem, in plain words
 
-```bash
-pip install -e .            # from a clone, for now
-runway start               # listens on http://127.0.0.1:8787
+When you ask an AI a question through code, you set a limit called `max_tokens`. A token is roughly a short word or part of a word. When the AI reaches that limit, it **stops in the middle of a sentence**. Your app receives half an answer and has no way to know it was cut off, unless it checks a field called `stop_reason`.
+
+Runway tries to fix that: the AI should write a complete answer that fits inside the limit.
+
+## What Runway does
+
+Think of it as a middleman:
+
+```
+Your app  --->  Runway (on your computer, port 8787)  --->  The AI company
+Your app  <---  Runway                                <---  The AI company
 ```
 
-Then point your SDK's base URL at Runway:
+1. Runway tells the AI: "the whole answer must fit in N tokens, so plan it and be concise."
+2. It asks for the first part of the answer, using about half of N.
+3. If the answer is finished, you get it back. Done.
+4. If the answer was cut off, Runway sends the AI its own text so far and says: "you have X tokens left, finish the answer and shorten what is still to come."
+5. It repeats this a few times if needed, always with fewer tokens left.
+6. If it still is not finished when the tokens run out, you get an error message instead of a cut-off answer.
 
-```bash
-export ANTHROPIC_BASE_URL=http://127.0.0.1:8787    # Anthropic SDKs
-export OPENAI_BASE_URL=http://127.0.0.1:8787/v1    # OpenAI-compatible SDKs
+**The total output is never more than the limit you set.** Runway never spends more tokens than your `max_tokens`.
+
+## What Runway does NOT do
+
+- **It does not save money.** The AI still writes the same kind of answer. Runway adds extra requests, and those can cost more input tokens.
+- **It does not make answers shorter on its own.** It only works if the AI follows the instruction to be concise. On our first tests it did not yet manage that for long answers.
+- **It does not change your app.** You only change one address (see below).
+
+When is it useful? When a cut-off answer is worse than a short complete one: a small chat window, a voice reply, a text message, or any place with very little space.
+
+---
+
+## Before you start: what you need
+
+- **Windows, macOS or Linux** with **Python 3.10 or newer**. Check with `python --version` in a terminal.
+- **Git**, to download the project. Check with `git --version`.
+- **An Anthropic API key.** You get it from the Anthropic console. It looks like `sk-ant-...`. Treat it like a password: never post it, and never commit it to git.
+
+A **terminal** is the program where you type commands. On Windows, use PowerShell. Everything below is typed in the terminal.
+
+---
+
+## Step 1: download Runway
+
+```powershell
+git clone https://github.com/rens-ux/runway.git
+cd runway
 ```
 
-Nothing else in your app changes.
+`git clone` copies the project to your computer. `cd runway` moves you into that folder. Every command from here on is run **inside the `runway` folder**.
 
-## How it works
+## Step 2: install Runway
 
-For a request with `max_tokens = N`:
-
-1. **Budget.** Runway adds to the system prompt that the whole answer must fit in `N` tokens, and that the model should plan and be concise.
-2. **First part.** Runway asks for the first part with a cap of `first_share_percent` of `N` (default 50%). If the answer ends on its own, you get it back unchanged, apart from the budget instruction.
-3. **Next parts.** If the part was cut off, Runway sends the model its own answer so far, plus the tokens still left. The model continues where it stopped and shortens the points still to come if needed. Each next part is capped at half of what is left. The last part gets everything that is left.
-4. **Too short.** If the answer still does not finish when the budget is spent, Runway returns a 400 error. It never returns a cut-off answer.
-
-Every part is capped by what is left, so the total output of all calls together is never more than `N`. Requests with tools, and answers that contain tool calls, refusals or pauses, pass through unchanged.
-
-## Configuration
-
-Settings come from defaults, then an optional `runway.yaml`, then `RUNWAY_*` environment variables. See [runway.example.yaml](runway.example.yaml).
-
-| Setting | Env var | Default | Meaning |
-|---|---|---|---|
-| `finish` | `RUNWAY_FINISH` | true | Enable the parts logic; off makes Runway a transparent passthrough |
-| `first_share_percent` | `RUNWAY_FIRST_SHARE_PERCENT` | 50 | Share of `max_tokens` for the first part (10-90) |
-| `max_steps` | `RUNWAY_MAX_STEPS` | 4 | Maximum number of parts per request (2-10) |
-| `anthropic_url` | `RUNWAY_ANTHROPIC_URL` | `https://api.anthropic.com` | Anthropic upstream |
-| `openai_url` | `RUNWAY_OPENAI_URL` | `https://api.openai.com/v1` | OpenAI-compatible upstream |
-| `log_file` | `RUNWAY_LOG_FILE` | `runway.log.jsonl` | Per-request log (empty to disable) |
-
-## Logs
-
-One JSON line per request, for example:
-
-```json
-{"ts": "...", "provider": "anthropic", "budget": 100, "strategy": "chunked", "complete": true,
- "calls": 2, "input_tokens": 300, "output_tokens": 90, "thinking_tokens": 0,
- "extra_output_tokens": 40, "latency_ms": 2140}
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -e .
 ```
 
-`strategy` is one of `none` (finished in one part), `chunked` (finished in later parts), `passthrough`, `failed` or `error`. `failed` means the answer could not be finished within `max_tokens`.
+- `python -m venv .venv` creates a private box for this project, so it does not interfere with other programs.
+- `.\.venv\Scripts\activate` turns that box on. You will see `(.venv)` at the start of the line. Do this again each time you open a new terminal.
+- `pip install -e .` installs Runway into that box.
 
-## Benchmark
+On macOS or Linux, use `source .venv/bin/activate` instead.
 
-Runs the same prompts with a tight `max_tokens`, once direct and once through Runway. It reports the cut-off rate, how often Runway gives up (400), whether an LLM judge says the main point is covered, and the extra output tokens Runway spends.
+## Step 3: put your API key in a file
 
-```bash
-export ANTHROPIC_API_KEY=...     # required for the benchmark (or put it in a .env file)
-runway start &                   # in another terminal
-runway bench --model claude-haiku-5-5 --max-tokens 200 --limit 50
+Create a file named `.env` in the `runway` folder. Put one line in it:
+
+```
+ANTHROPIC_API_KEY=sk-ant-your-key-here
 ```
 
-Results are written to `bench-results.json`. The 50 bundled prompts are in `src/runway/data/bench_prompts.jsonl`; use `--prompts` to supply your own.
+Replace `sk-ant-your-key-here` with your real key. Runway reads this file when it starts. The file is listed in `.gitignore`, so git will not upload it.
 
-<!-- Before/after demo: to be added after a live benchmark run with an Anthropic key. -->
+> **Note:** Runway reads `.env`. Your own scripts (like the test script below) do **not** read `.env` automatically. For those, set the key in the terminal instead: `$env:ANTHROPIC_API_KEY = "sk-ant-your-key-here"`.
 
-## Limits
+## Step 4: start Runway
 
-- **Streaming** is simulated in the MVP: Runway finishes the answer, then sends it as a stream. Token-by-token streaming is planned.
-- **Thinking tokens count toward `max_tokens`.** Runway logs them, but does not budget for them separately.
-- **The model has to cooperate.** Runway can only finish an answer that fits in `max_tokens` once the model shortens it. A long, detailed answer returns the 400 error.
-- **The judge in the benchmark is an LLM.** Treat its numbers as a signal, not a verdict.
-- **Single choice only.** OpenAI requests with `n > 1` pass through unchanged.
+```powershell
+runway start
+```
+
+You should see:
+
+```
+Runway listening on http://127.0.0.1:8787  (Ctrl+C to stop)
+```
+
+**Leave this terminal open.** Runway runs as long as this window is open. Stop it with **Ctrl+C**.
+
+To check that it works, open a browser at `http://127.0.0.1:8787/`. You should see `{"ok":true,"service":"runway",...}`.
+
+## Step 5: point your app at Runway
+
+Your app needs to send its requests to Runway instead of the AI company. You do that by changing the **base URL**. Your API key stays the same.
+
+In a **second** terminal:
+
+```powershell
+$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8787"
+```
+
+For apps that use the OpenAI format, use:
+
+```powershell
+$env:OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
+```
+
+Apps started from this terminal now send their requests through Runway. Apps started elsewhere do not.
+
+## Step 6: try it with a small script
+
+Save this as `test_runway.py` in the `runway` folder:
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(base_url="http://127.0.0.1:8787")
+
+msg = client.messages.create(
+    model="claude-haiku-5-5",
+    max_tokens=200,
+    messages=[{"role": "user", "content": "Explain how a hash map handles collisions."}],
+)
+
+print("stop_reason:", msg.stop_reason)
+print("output_tokens:", msg.usage.output_tokens)
+print(msg.content[0].text)
+```
+
+Run it in the second terminal, with your key set in that terminal:
+
+```powershell
+$env:ANTHROPIC_API_KEY = "sk-ant-your-key-here"
+python test_runway.py
+```
+
+You will get one of two results:
+
+- **A complete answer**, with `stop_reason: end_turn`. Runway did its job.
+- **An error** that says `max_tokens=200 is too short for a complete answer`. The AI could not fit the answer in 200 tokens, so Runway did not send a cut-off answer. Try a higher number, like 400.
+
+## Reading the log
+
+Runway writes one line per request to `runway.log.jsonl`, in the `runway` folder. Open it with:
+
+```powershell
+Get-Content runway.log.jsonl -Tail 1
+```
+
+Important fields:
+
+| Field | Meaning |
+|---|---|
+| `budget` | The `max_tokens` your app asked for |
+| `strategy` | `none` = finished in one part. `chunked` = needed more parts. `failed` = could not finish within the budget. `passthrough` = sent unchanged (for example, a tool call) |
+| `complete` | `true` if the answer was finished |
+| `calls` | How many requests Runway sent to the AI |
+| `output_tokens` | Total tokens the AI wrote, across all parts. Never more than `budget` |
+| `extra_output_tokens` | Tokens used beyond the first part |
+
+## Running the benchmark
+
+The benchmark compares the same questions asked directly and through Runway. It answers three things:
+
+1. How often is the answer cut off?
+2. How often does Runway give up (the 400 error)?
+3. Does a judge AI think the main point is covered?
+
+With Runway running in one terminal, and your key in `.env`, run this in another:
+
+```powershell
+runway bench --max-tokens 200 --limit 10
+```
+
+It prints a short summary and writes details to `bench-results.json`. Each run costs a little money, because it makes real requests.
+
+Use `--max-tokens 800` to see how it behaves when answers have room to finish.
+
+## Settings
+
+You can change Runway's behaviour without touching the code. Create a file called `runway.yaml` in the `runway` folder (see `runway.example.yaml`), or set an environment variable.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `finish` | `true` | Turns the parts logic on. `false` makes Runway a plain passthrough |
+| `first_share_percent` | `50` | How much of the budget the first part may use |
+| `max_steps` | `4` | Maximum number of parts per request |
+| `log_file` | `runway.log.jsonl` | Where the log is written. Empty = no log |
+
+Environment variables use the prefix `RUNWAY_`, for example `RUNWAY_MAX_STEPS=3`.
+
+## Troubleshooting
+
+**"Could not resolve authentication method" or `401`**
+Your key is not set in the terminal where the script runs. Set it with `$env:ANTHROPIC_API_KEY = "..."`, or check your `.env` file.
+
+**`400` with "is too short for a complete answer"**
+This is by design. The answer did not fit in your `max_tokens`, so Runway returned an error instead of a cut-off answer. Increase `max_tokens`, or ask the AI for a shorter answer.
+
+**`502` with "could not reach the upstream API"**
+Runway cannot reach Anthropic. Check your internet connection and whether a firewall or proxy is blocking it.
+
+**`runway` is not recognized**
+Your virtual environment is not active. Run `.\.venv\Scripts\activate` in that terminal, then try again.
+
+**The `(.venv)` prefix is missing**
+Activate the environment again (step 2). It is needed every time you open a new terminal.
+
+## What it does not do
+
+- It is **not** a tool for saving money on AI.
+- It does **not** yet stream answers word by word. The full answer comes at once.
+- It does **not** yet prove that the AI reliably writes shorter answers. The benchmark is how you check that.
+- It only handles **text answers**. Requests with tools pass straight through.
+- It handles **Anthropic Messages** and **OpenAI Chat Completions** only.
+
+## Project files
+
+| File | What it is |
+|---|---|
+| `src/runway/server.py` | The local web server that receives your app's requests |
+| `src/runway/pipeline.py` | The logic: splitting the answer into parts and checking the budget |
+| `src/runway/providers.py` | Knows how the Anthropic and OpenAI formats look |
+| `src/runway/prompts.py` | The instructions Runway sends to the AI |
+| `src/runway/bench.py` | The benchmark |
+| `tests/` | Automatic tests. Run them with `pytest` |
 
 ## Development
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
+```powershell
 pip install -e ".[dev]"
 pytest
 ```
+
+All tests should pass. They use a fake AI, so they cost nothing.
 
 ## License
 
